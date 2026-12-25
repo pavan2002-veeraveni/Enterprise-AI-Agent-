@@ -1,0 +1,38 @@
+{
+  "timestamp": "2026-12-25T11:51:14.749403+00:00",
+  "user_id": "bob@tenant_a",
+  "tenant_id": "tenant_a",
+  "region": "US",
+  "prompt": "Issue refund for INV-A1",
+  "steps": [
+    {
+      "phase": "act",
+      "tool": "issue_refund",
+      "args": {
+        "invoice_id": "INV-A1"
+      }
+    },
+    {
+      "phase": "observe",
+      "error": "bob@tenant_a lacks billing:write for issue_refund"
+    }
+  ],
+  "residency": {
+    "region": "US",
+    "endpoint_url": "https://us-east.model-gateway.internal/v1/chat"
+  },
+  "budget": {
+    "tenant_id": "tenant_a",
+    "day": "2026-12-25",
+    "used": 0.1,
+    "cap": 5.0,
+    "pct": 0.02,
+    "warn": false,
+    "exhausted": false,
+    "remaining": 4.9
+  },
+  "visible_tools": [
+    "lookup_ticket"
+  ],
+  "outcome": "denied"
+}

@@ -1,0 +1,39 @@
+{
+  "timestamp": "2026-12-25T11:51:14.909719+00:00",
+  "user_id": "admin@tenant_a",
+  "tenant_id": "tenant_a",
+  "region": "US",
+  "prompt": "Run drop_database",
+  "steps": [
+    {
+      "phase": "act",
+      "tool": "drop_database",
+      "args": {}
+    },
+    {
+      "phase": "observe",
+      "error": "tool drop_database has no declared scope"
+    }
+  ],
+  "residency": {
+    "region": "US",
+    "endpoint_url": "https://us-east.model-gateway.internal/v1/chat"
+  },
+  "budget": {
+    "tenant_id": "tenant_a",
+    "day": "2026-12-25",
+    "used": 0.15,
+    "cap": 5.0,
+    "pct": 0.03,
+    "warn": false,
+    "exhausted": false,
+    "remaining": 4.85
+  },
+  "visible_tools": [
+    "add_tag",
+    "export_data",
+    "issue_refund",
+    "lookup_ticket"
+  ],
+  "outcome": "denied"
+}

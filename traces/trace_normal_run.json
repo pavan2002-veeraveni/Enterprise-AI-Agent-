@@ -1,0 +1,47 @@
+{
+  "timestamp": "2026-12-25T11:51:14.677310+00:00",
+  "user_id": "alice@tenant_a",
+  "tenant_id": "tenant_a",
+  "region": "US",
+  "prompt": "Lookup ticket T-1001",
+  "steps": [
+    {
+      "phase": "act",
+      "tool": "lookup_ticket",
+      "args": {
+        "ticket_id": "T-1001"
+      }
+    },
+    {
+      "phase": "observe",
+      "result": [
+        {
+          "id": "T-1001",
+          "tenant_id": "tenant_a",
+          "subject": "VPN login timeout",
+          "status": "open",
+          "tags": "network"
+        }
+      ]
+    }
+  ],
+  "residency": {
+    "region": "US",
+    "endpoint_url": "https://us-east.model-gateway.internal/v1/chat"
+  },
+  "budget": {
+    "tenant_id": "tenant_a",
+    "day": "2026-12-25",
+    "used": 0.05,
+    "cap": 5.0,
+    "pct": 0.01,
+    "warn": false,
+    "exhausted": false,
+    "remaining": 4.95
+  },
+  "visible_tools": [
+    "add_tag",
+    "lookup_ticket"
+  ],
+  "outcome": "completed"
+}

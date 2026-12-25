@@ -1,0 +1,6 @@
+{
+  "agent_can_write": false,
+  "agent_enabled": false,
+  "rollout_pct": 9,
+  "version": "v1.1.0-safe"
+}

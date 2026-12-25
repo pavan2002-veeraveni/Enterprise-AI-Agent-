@@ -1,0 +1,55 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: enterprise-agentic-ai-backend:local
+    container_name: enterprise-agentic-backend
+    environment:
+      ENTERPRISE_ENV: ${ENTERPRISE_ENV:-dev}
+      ENTERPRISE_DEMO_MODE: ${ENTERPRISE_DEMO_MODE:-true}
+      ENTERPRISE_JWT_SECRET: ${ENTERPRISE_JWT_SECRET:-dev-local-ephemeral-secret-do-not-use-in-prod}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
+    volumes:
+      - enterprise_data:/app/backend/data
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - app_net
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE: ""
+    image: enterprise-agentic-ai-frontend:local
+    container_name: enterprise-agentic-frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    networks:
+      - app_net
+    restart: unless-stopped
+
+volumes:
+  enterprise_data:
+
+networks:
+  app_net:
+    driver: bridge

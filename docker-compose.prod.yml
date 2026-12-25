@@ -1,0 +1,21 @@
+# Production Compose override:
+# Usage: ENTERPRISE_JWT_SECRET=<strong-secret> docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+services:
+  backend:
+    environment:
+      ENTERPRISE_ENV: prod
+      ENTERPRISE_DEMO_MODE: "false"
+      ENTERPRISE_JWT_SECRET: ${ENTERPRISE_JWT_SECRET:?ENTERPRISE_JWT_SECRET must be set for production}
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS must be set for production}
+    ports: []  # Only reachable via nginx frontend reverse proxy inside app_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    restart: always
+
+  frontend:
+    security_opt:
+      - no-new-privileges:true
+    restart: always

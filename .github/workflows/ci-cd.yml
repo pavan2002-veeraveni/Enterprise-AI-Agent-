@@ -1,0 +1,296 @@
+name: Enterprise Agentic AI CI/CD
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.13"
+  NODE_VERSION: "22"
+  REGISTRY: ghcr.io
+  BACKEND_IMAGE: ${{ github.repository }}-backend
+  FRONTEND_IMAGE: ${{ github.repository }}-frontend
+
+jobs:
+  backend-ci:
+    name: Backend Lint, Tests & Evidence
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Syntax check
+        run: python -m compileall -q app tests
+
+      - name: Run isolated pytest suite
+        env:
+          PYTHONPATH: .
+        run: pytest -v --tb=short
+
+      - name: Validate evidence trace JSON files
+        run: |
+          python -c "
+          import json, pathlib
+          traces = sorted(pathlib.Path('../traces').glob('*.json'))
+          assert len(traces) >= 3, f'Expected >= 3 traces, found {len(traces)}'
+          for p in traces:
+              data = json.loads(p.read_text(encoding='utf-8'))
+              assert 'outcome' in data and 'steps' in data, f'Invalid trace schema: {p}'
+          print(f'Validated {len(traces)} trace file(s).')
+          "
+
+  frontend-ci:
+    name: Frontend Typecheck & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: TypeScript strict typecheck
+        run: npx tsc --noEmit
+
+      - name: Production Vite build
+        run: npm run build
+
+      - name: Upload frontend dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 7
+
+  security-gate:
+    name: Security & Governance Gate
+    runs-on: ubuntu-latest
+    needs: [backend-ci, frontend-ci]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: pip install -r requirements.txt
+
+      - name: Verify production fail-fast without JWT secret
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+          ENTERPRISE_ENV: prod
+          ENTERPRISE_JWT_SECRET: ""
+        run: |
+          python -c "
+          try:
+              import app.auth
+              raise SystemExit('ERROR: app.auth allowed prod startup without ENTERPRISE_JWT_SECRET')
+          except RuntimeError:
+              print('PASS: prod startup refused without ENTERPRISE_JWT_SECRET')
+          "
+
+      - name: Verify demo endpoints disabled when ENTERPRISE_DEMO_MODE=false
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+          ENTERPRISE_ENV: prod
+          ENTERPRISE_DEMO_MODE: "false"
+          ENTERPRISE_JWT_SECRET: ci-ephemeral-strong-secret-for-gate-check-only
+        run: |
+          python -c "
+          from fastapi.testclient import TestClient
+          from app.main import app
+          client = TestClient(app)
+          assert client.get('/api/auth/personas').status_code == 403
+          assert client.post('/api/auth/token', json={'persona_id': 'admin@tenant_a'}).status_code == 403
+          assert client.post('/api/audit/simulate-tamper', json={'line_number': 1}).status_code == 403
+          assert client.post('/api/audit/reset').status_code == 403
+          print('PASS: demo endpoints blocked in production mode')
+          "
+
+      - name: Verify checked-in audit chain integrity
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+        run: |
+          python -c "
+          from app import audit_chain
+          ok, bad_line = audit_chain.verify_chain()
+          assert ok, f'Audit chain integrity failed at line {bad_line}'
+          print(f'PASS: audit chain intact ({len(audit_chain.read_all())} records)')
+          "
+
+      - name: Set up Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend dependency vulnerability audit (advisory)
+        working-directory: frontend
+        run: npm audit --audit-level=high || echo "::warning::Review npm audit findings"
+
+  docker-ci:
+    name: Docker Build & Compose Smoke Test
+    runs-on: ubuntu-latest
+    needs: [security-gate]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Validate Compose dev & prod configs
+        run: |
+          docker compose -f docker-compose.yml config --quiet
+          ENTERPRISE_JWT_SECRET=ci-placeholder-secret \
+          CORS_ORIGINS=https://app.example.com \
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+
+      - name: Build and start Docker Compose stack
+        run: docker compose up -d --build --wait
+
+      - name: Smoke test live containers
+        run: |
+          set -e
+          curl -fsS http://127.0.0.1:8000/api/health | grep -q '"status":"ok"'
+          curl -fsS http://127.0.0.1:8080/healthz | grep -q 'ok'
+          curl -fsS http://127.0.0.1:8080/api/health | grep -q '"status":"ok"'
+          CODE_FLAGS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/api/flags)
+          test "$CODE_FLAGS" = "401"
+          echo "PASS: live Docker stack healthy and RBAC/JWT enforced"
+
+      - name: Dump container logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Tear down Docker Compose stack
+        if: always()
+        run: docker compose down -v --remove-orphans
+
+  publish-images:
+    name: Publish Container Images to GHCR
+    runs-on: ubuntu-latest
+    needs: [docker-ci]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract backend metadata
+        id: meta-backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=sha,prefix=sha-
+
+      - name: Extract frontend metadata
+        id: meta-frontend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=sha,prefix=sha-
+
+      - name: Build and push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          labels: ${{ steps.meta-backend.outputs.labels }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          build-args: VITE_API_BASE=""
+          tags: ${{ steps.meta-frontend.outputs.tags }}
+          labels: ${{ steps.meta-frontend.outputs.labels }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+  deploy-production:
+    name: Deploy to Production (Approval Gate)
+    runs-on: ubuntu-latest
+    needs: [publish-images]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    environment: production
+    steps:
+      - name: Record production deployment summary
+        run: |
+          {
+            echo "### Production Release Ready"
+            echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Backend image: \`${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE }}:sha-${GITHUB_SHA::7}\`"
+            echo "- Frontend image: \`${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:sha-${GITHUB_SHA::7}\`"
+            echo ""
+            echo "Run on target host with secrets configured:"
+            echo "\`docker compose -f docker-compose.yml -f docker-compose.prod.yml pull && docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d\`"
+          } >> "$GITHUB_STEP_SUMMARY"

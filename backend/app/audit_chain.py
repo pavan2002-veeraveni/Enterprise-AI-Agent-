@@ -5,8 +5,9 @@ import pathlib
 import threading
 from typing import Any
 
-DATA_DIR = pathlib.Path(__file__).resolve().parent.parent / "data"
-DATA_DIR.mkdir(parents=True, exist_ok=True)
+from app.paths import get_data_dir
+
+DATA_DIR = get_data_dir()
 LOG = DATA_DIR / "audit_chain.jsonl"
 RESERVED_KEYS: frozenset[str] = frozenset({"hash", "prev", "ts"})
 

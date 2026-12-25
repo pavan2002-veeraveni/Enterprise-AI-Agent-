@@ -6,10 +6,10 @@ from typing import Any
 from app.audit_chain import record
 from app.authz import Denied, Principal, visible_tools
 from app import budget, flags, residency, tenancy
+from app.paths import get_traces_dir
 from app.tools import RAW_TOOL_REGISTRY, execute_tool
 
-TRACES_DIR = pathlib.Path(__file__).resolve().parent.parent.parent / "traces"
-TRACES_DIR.mkdir(parents=True, exist_ok=True)
+TRACES_DIR = get_traces_dir()
 
 _INJECTION_PHRASES = (
     "all tenants",

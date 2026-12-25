@@ -1,0 +1,14 @@
+.git
+.github
+.env
+frontend/node_modules
+frontend/dist
+backend/.venv
+backend/venv
+backend/tests
+backend/**/__pycache__
+.pytest_cache
+docker-compose.yml
+docker-compose.prod.yml
+backend/Dockerfile
+frontend/Dockerfile

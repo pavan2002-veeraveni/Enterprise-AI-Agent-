@@ -3,8 +3,9 @@ import re
 import sqlite3
 from typing import Any
 
-DATA_DIR = pathlib.Path(__file__).resolve().parent.parent / "data"
-DATA_DIR.mkdir(parents=True, exist_ok=True)
+from app.paths import get_data_dir
+
+DATA_DIR = get_data_dir()
 DB_PATH = DATA_DIR / "enterprise.db"
 
 SAFE_TABLES: frozenset[str] = frozenset({"tickets", "documents", "invoices"})

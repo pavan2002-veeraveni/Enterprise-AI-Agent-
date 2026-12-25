@@ -5,9 +5,9 @@ import pathlib
 import threading
 from typing import Any
 from app.audit_chain import record
+from app.paths import get_data_dir
 
-DATA_DIR = pathlib.Path(__file__).resolve().parent.parent / "data"
-DATA_DIR.mkdir(parents=True, exist_ok=True)
+DATA_DIR = get_data_dir()
 SPEND_FILE = DATA_DIR / "spend.json"
 
 BUDGETS: dict[str, float] = {

@@ -19,8 +19,8 @@ env:
   PYTHON_VERSION: "3.13"
   NODE_VERSION: "22"
   REGISTRY: ghcr.io
-  BACKEND_IMAGE: ${{ github.repository }}-backend
-  FRONTEND_IMAGE: ${{ github.repository }}-frontend
+  BACKEND_SUFFIX: -backend
+  FRONTEND_SUFFIX: -frontend
 
 jobs:
   backend-ci:
@@ -235,11 +235,18 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Compute lowercase GHCR image names
+        id: img
+        run: |
+          REPO_LC="${GITHUB_REPOSITORY,,}"
+          echo "backend=${REPO_LC}${BACKEND_SUFFIX}" >> "$GITHUB_OUTPUT"
+          echo "frontend=${REPO_LC}${FRONTEND_SUFFIX}" >> "$GITHUB_OUTPUT"
+
       - name: Extract backend metadata
         id: meta-backend
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE }}
+          images: ${{ env.REGISTRY }}/${{ steps.img.outputs.backend }}
           tags: |
             type=ref,event=branch
             type=semver,pattern={{version}}
@@ -249,7 +256,7 @@ jobs:
         id: meta-frontend
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}
+          images: ${{ env.REGISTRY }}/${{ steps.img.outputs.frontend }}
           tags: |
             type=ref,event=branch
             type=semver,pattern={{version}}
@@ -285,11 +292,12 @@ jobs:
     steps:
       - name: Record production deployment summary
         run: |
+          REPO_LC="${GITHUB_REPOSITORY,,}"
           {
             echo "### Production Release Ready"
             echo "- Commit: \`${{ github.sha }}\`"
-            echo "- Backend image: \`${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE }}:sha-${GITHUB_SHA::7}\`"
-            echo "- Frontend image: \`${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:sha-${GITHUB_SHA::7}\`"
+            echo "- Backend image: \`${{ env.REGISTRY }}/${REPO_LC}${BACKEND_SUFFIX}:sha-${GITHUB_SHA::7}\`"
+            echo "- Frontend image: \`${{ env.REGISTRY }}/${REPO_LC}${FRONTEND_SUFFIX}:sha-${GITHUB_SHA::7}\`"
             echo ""
             echo "Run on target host with secrets configured:"
             echo "\`docker compose -f docker-compose.yml -f docker-compose.prod.yml pull && docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d\`"
